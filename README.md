@@ -15,7 +15,7 @@ py -m venv .venv
 
 Use `python` in place of `py` if your installation provides that command. Calling the virtual environment's Python directly works without activating a PowerShell script. See the [Python Windows guide](https://docs.python.org/3.12/using/windows.html) and [virtual environment reference](https://docs.python.org/3.12/library/venv.html).
 
-Open [the local API docs](http://127.0.0.1:8765/docs). You can create a session, append messages, fork branches, and add searchable memory there. State is saved under `.agent-harness`. To override the workspace or data path, copy `.env.example` to `.env` and edit the corresponding setting. Provider credentials are unnecessary for this checkpoint.
+Open [the local API docs](http://127.0.0.1:8765/docs). You can create sessions, fork branches, add searchable memory, and run inference jobs there. State is saved under `.agent-harness`. Copy `.env.example` to `.env` to configure providers or override the workspace and data paths. Sessions and memory work without provider credentials.
 
 In a second PowerShell window, run the checks from the repo root. The tokenizer tests download two public vocabularies on the first run.
 
@@ -30,5 +30,6 @@ $env:TIKTOKEN_CACHE_DIR = "$PWD\.agent-harness\devtools\tiktoken"
 ## Project notes
 
 - [Architecture](ARCHITECTURE.md) describes the local runtime and optional Azure control plane.
+- [Providers and OAuth](docs/PROVIDERS_AND_OAUTH.md) covers model setup, budgets, and ChatGPT sign-in.
 - [Security](docs/SECURITY.md) describes development boundaries and public-repo hygiene.
 - [Agent instructions](AGENTS.md) give Codex and Freebuff the same verification and handoff rules.

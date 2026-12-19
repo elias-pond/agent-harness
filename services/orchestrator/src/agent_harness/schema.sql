@@ -65,6 +65,71 @@ CREATE TABLE IF NOT EXISTS usage_events (
 CREATE INDEX IF NOT EXISTS usage_events_window
     ON usage_events(user_id, workspace_id, created_at);
 
+CREATE INDEX IF NOT EXISTS usage_events_by_agent
+    ON usage_events(user_id, workspace_id, agent_id);
+CREATE INDEX IF NOT EXISTS usage_events_by_task
+    ON usage_events(user_id, workspace_id, task_id);
+
+CREATE TABLE IF NOT EXISTS agent_budgets (
+    user_id TEXT NOT NULL,
+    workspace_id TEXT NOT NULL,
+    agent_id TEXT NOT NULL,
+    budget TEXT NOT NULL,
+    PRIMARY KEY (user_id, workspace_id, agent_id),
+    FOREIGN KEY (user_id, workspace_id, agent_id)
+        REFERENCES agents(user_id, workspace_id, id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS task_budgets (
+    user_id TEXT NOT NULL,
+    workspace_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    budget TEXT NOT NULL,
+    PRIMARY KEY (user_id, workspace_id, task_id),
+    FOREIGN KEY (user_id, workspace_id, task_id)
+        REFERENCES tasks(user_id, workspace_id, id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS inference_jobs (
+    user_id TEXT NOT NULL,
+    workspace_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    connection TEXT NOT NULL,
+    request TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'ready',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    retry_at INTEGER,
+    reason TEXT,
+    result TEXT,
+    reserved_tokens INTEGER NOT NULL DEFAULT 0,
+    reserved_cost INTEGER,
+    started_at INTEGER,
+    PRIMARY KEY (user_id, workspace_id, id),
+    FOREIGN KEY (user_id, workspace_id, task_id) REFERENCES tasks(user_id, workspace_id, id)
+);
+
+CREATE INDEX IF NOT EXISTS inference_due
+    ON inference_jobs(user_id, workspace_id, state, retry_at);
+
+CREATE TABLE IF NOT EXISTS provider_limits (
+    user_id TEXT NOT NULL,
+    workspace_id TEXT NOT NULL,
+    connection TEXT NOT NULL,
+    observed_at INTEGER NOT NULL,
+    limits_json TEXT NOT NULL,
+    PRIMARY KEY (user_id, workspace_id, connection),
+    FOREIGN KEY (user_id, workspace_id) REFERENCES workspaces(user_id, id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS oauth_hosts (
+    user_id TEXT NOT NULL,
+    workspace_id TEXT NOT NULL,
+    host_id TEXT NOT NULL,
+    PRIMARY KEY (user_id, workspace_id),
+    FOREIGN KEY (user_id, workspace_id) REFERENCES workspaces(user_id, id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS credentials (
     user_id TEXT NOT NULL,
     workspace_id TEXT NOT NULL,

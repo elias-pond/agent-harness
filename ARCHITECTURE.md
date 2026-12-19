@@ -31,7 +31,7 @@ The four default tool schemas are `read`, `write`, `edit`, and `bash`. The Pytho
 
 ## Planned orchestration and deployment
 
-- **Wave 3** adds provider adapters, thinking-level mappings, encrypted credentials, rolling usage and hard caps. Rate-limit pauses preserve state for retry or provider switching.
+- **Wave 3** adds provider adapters, thinking-level mappings, encrypted credentials, rolling usage and hard caps. The inference service reserves budget and persists the request in SQLite before contacting a provider. Rate-limit pauses preserve state for retry or provider switching. ChatGPT plan requests use the OSS sign-in flow and require uncapped job budgets because its preview endpoint omits a hard output limit. See [provider setup](docs/PROVIDERS_AND_OAUTH.md).
 - **Wave 4** adds a LangGraph Headmaster that sends small task packets with file scope, acceptance criteria, and a budget. Workers return structured handoffs. Two failures on a cheap model move only that subtask to a mid-tier model. The Headmaster handles unresolved work after mid-tier escalation. The reviewer checks isolated worktree diffs and tests.
 - **Wave 5** adds persistent schedules and notification delivery. Approval state and job identity remain durable across restarts.
 - **Wave 6** adds the desktop command center, event stream, Kanban, DAG, preview, usage gauges, approvals, and panic control.

@@ -1,7 +1,11 @@
+import asyncio
+import logging
+import sqlite3
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
 
+import httpx
 from fastapi import FastAPI, Query, Request, Response
 from fastapi import Path as PathParameter
 from fastapi.concurrency import run_in_threadpool
@@ -12,7 +16,12 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from .config import Settings
 from .context import Context, Message
 from .db import LOCAL_USER_ID, LOCAL_WORKSPACE_ID, Database
+from .inference import Inference, JobConflict, JobMissing
+from .inference_api import router as inference_router
 from .memory import Memory
+from .models import load_models
+from .oauth import CALLBACK, ChatGPTLogin, CredentialVault
+from .providers import ProviderClient, ProviderFailure
 from .sessions import BranchExists, InvalidRewind, RecordMissing, SessionStore
 
 Branch = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9_-]{1,48}$")]
@@ -35,25 +44,53 @@ class MemoryEntry(BaseModel):
     body: str = Field(min_length=1, max_length=4_096)
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+async def retry_paused_jobs(service: Inference, stop: asyncio.Event) -> None:
+    """Keep scheduled retries alive across restarts without blocking the event loop."""
+    while not stop.is_set():
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=2)
+        except TimeoutError:
+            try:
+                await run_in_threadpool(service.run_due)
+            except (sqlite3.Error, JobMissing):
+                logging.getLogger(__name__).warning("The inference retry poll will resume next cycle.")
+
+
+def create_app(settings: Settings | None = None, *, transport: httpx.BaseTransport | None = None) -> FastAPI:
     config = settings or Settings.from_root(Path.cwd())
     db = Database(config.data_dir / "state.sqlite3")
     sessions = SessionStore(db, config.data_dir / "sessions", LOCAL_USER_ID, LOCAL_WORKSPACE_ID)
     memory = Memory(db, config.workspace_root, LOCAL_USER_ID, LOCAL_WORKSPACE_ID)
 
     @asynccontextmanager
-    async def lifespan(_app: FastAPI):
+    async def lifespan(app: FastAPI):
         if not config.workspace_root.is_dir():
             raise ValueError("HARNESS_WORKSPACE_ROOT must be an existing directory")
         # Startup awaits the blocking SQLite work without occupying the event loop.
         await run_in_threadpool(db.initialize)
-        yield
+        models = load_models(config.options)
+        scope = (LOCAL_USER_ID, LOCAL_WORKSPACE_ID)
+        with httpx.Client(timeout=30.0, transport=transport, trust_env=False) as http:
+            vault = CredentialVault(scope, lambda: config.options.get("HARNESS_CREDENTIAL_KEY"))
+            providers = ProviderClient(http, config.options, stored_key=lambda provider: vault.api_key(db, provider))
+            login = ChatGPTLogin(db, vault, http, config.options)
+            app.state.inference = Inference(db, scope, models, providers, login)
+            stop = asyncio.Event()
+            retry_task = asyncio.create_task(retry_paused_jobs(app.state.inference, stop))
+            try:
+                yield
+            finally:
+                stop.set()
+                await retry_task
 
     app = FastAPI(title="Agent Harness", version="0.1.0", lifespan=lifespan)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
+    app.include_router(inference_router)
 
     @app.middleware("http")
     async def same_origin(request: Request, call_next):
+        if request.method == "GET" and request.url.path == CALLBACK:
+            return await call_next(request)
         origin = request.headers.get("origin")
         if request.headers.get("sec-fetch-site") == "cross-site" or (
             origin is not None and origin != f"{request.url.scheme}://{request.url.netloc}"
@@ -64,6 +101,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.exception_handler(RecordMissing)
     async def missing_record(_request: Request, _error: RecordMissing) -> JSONResponse:
         return JSONResponse({"detail": "Session, branch, or event not found."}, status_code=404)
+
+    @app.exception_handler(JobMissing)
+    async def missing_job_record(_request: Request, _error: JobMissing) -> JSONResponse:
+        return JSONResponse({"detail": "Inference job, task, or agent not found."}, status_code=404)
+
+    @app.exception_handler(JobConflict)
+    async def conflicting_job(_request: Request, error: JobConflict) -> JSONResponse:
+        return JSONResponse({"detail": str(error)}, status_code=409)
+
+    @app.exception_handler(ProviderFailure)
+    async def provider_error(_request: Request, error: ProviderFailure) -> JSONResponse:
+        return JSONResponse({"detail": error.reason}, status_code=409,
+                            headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
 
     @app.exception_handler(BranchExists)
     @app.exception_handler(InvalidRewind)
