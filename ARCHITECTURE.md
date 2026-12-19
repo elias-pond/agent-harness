@@ -25,9 +25,9 @@ flowchart LR
 
 ## Local core
 
-FastAPI provides the local interface. SQLite holds workspace ownership and indexes opted-in memory via FTS5. Session logs use provider-neutral JSONL records and named branch heads. A rewind moves a branch head to an ancestor. A fork creates an independent branch at an existing event. Compaction bounds the active context while preserving earlier events for inspection.
+FastAPI provides the local interface on `127.0.0.1:8765`. SQLite holds workspace ownership and indexes opted-in memory via FTS5. Session logs use provider-neutral JSONL records and named branch heads. A rewind moves a branch head to an ancestor. A fork creates an independent branch at an existing event. Compaction keeps up to eight recent messages within 16 KiB of UTF-8 text and a separate 2 KiB extract of older messages. The original events stay in the log. The local implementation replays the log on access and uses a SQLite write lock to serialize appends.
 
-The four default tools are `read`, `write`, `edit`, and `bash`. Python enforces filesystem scope and shell authorization. Repo guidance lives in AGENTS.md and durable notes live in MEMORY.md. Workers request relevant memory or load skills and deferred MCP tools when needed.
+The four default tool schemas are `read`, `write`, `edit`, and `bash`. The Python tool registry checks exact file paths and requires a host-approved argument list for command execution. It has no HTTP execution route. Repo guidance lives in AGENTS.md and durable notes live in MEMORY.md. The Python `recall` tool searches SQLite and can load repo notes on demand. LangGraph is installed for the Wave 4 worker lifecycle.
 
 ## Planned orchestration and deployment
 
