@@ -1,0 +1,43 @@
+# Local configuration, credentials, and cloud state
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+credentials.json
+secrets.json
+secrets/
+.azure/
+.aws/
+.tailscale/
+*.local.bicepparam
+*.local.parameters.json
+*.tfstate*
+
+# Runtime state, including SQLite sidecars and session logs
+.agent-harness/
+.worktrees/
+*.sqlite*
+*.db
+*.db-*
+*.jsonl
+*.log
+
+# Python, Node, Rust, and local editor output
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+node_modules/
+dist/
+target/
+.vscode/
+.idea/
+Thumbs.db
