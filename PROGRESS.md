@@ -8,7 +8,7 @@
 | 4 | LangGraph swarm engine and Docker sandboxes | Complete |
 | 5 | Persistent scheduler, notifications, and MCP | Complete |
 | 6 | Windows desktop command center | Complete (native build pending toolchain) |
-| 7 | Azure, Tailscale, and end-to-end verification | Pending |
+| 7 | Azure and Tailscale infrastructure | Complete (cloud deployment pending subscription) |
 
 ## Wave 1 verification
 
@@ -104,6 +104,13 @@ git diff --cached --check
 - A live FastAPI and Vite HTTP smoke test fetched the production UI and script, created a bot through the dev proxy, rejected a cross-origin mutation, and received the SSE workspace snapshot. Browser interaction and the native WebView2 window are unverified.
 - Tauri CLI 2.13.1 detected WebView2 120.0.2210.77. Rust, Cargo and Microsoft C++ Build Tools were unavailable, so the native executable was unverified. Live OAuth, provider quota and model switching used no real provider account in Wave 6. See [desktop setup](apps/desktop/README.md).
 
+## Wave 7 verification
+
+- `pytest services/orchestrator/tests -q --tb=short -p no:cacheprovider` passed with 44 tests and 2 Docker integration skips. New tests cover loopback compatibility, required remote tokens, authenticated requests, and origin checks.
+- WSL Docker Compose configuration passed with a temporary test token. Bicep CLI 0.50.24 compiled `infra/azure/main.bicep`. Git Bash `bash -n` and the PowerShell parser accepted the deployment scripts and cost guard. `git diff --check` passed.
+- The control-plane image was built from a temporary copy of the tracked build inputs. An isolated, read-only container smoke test passed with unauthenticated requests rejected and authenticated health checks accepted. The normal WSL build context could not traverse an existing Windows `services/orchestrator/.pytest_cache` due to an ACL error, even with the cache excluded. Azure deployment, Container Apps, Tailscale connectivity and real cost data remain unverified until a subscription is available.
+- The Container Apps profile currently uses ephemeral state. Remote desktop bearer support and Windows worker dispatch are post-v1. OAuth callback and webhook authentication require local mode. Azure budget alerts and the cost guard are delayed early warnings, and the student spending limit has exclusions. See [Azure setup](docs/AZURE_TAILSCALE_SETUP.md).
+
 ## Next handoff
 
-Install the Windows native toolchain and smoke-test the executable with a configured model account, including real sign-in, quota recovery, and the WebView2 preview. Then start **Wave 7** by deploying the private control plane and testing the Windows worker end to end over Tailscale.
+Activate the student subscription, verify the spending limit and region/SKU quota, deploy the VM and test Tailscale and authenticated API access. Install the Windows native toolchain and smoke-test the executable with a configured model account, including real sign-in and quota recovery.

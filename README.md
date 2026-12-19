@@ -1,6 +1,18 @@
 # Agent Harness
 
-Agent Harness is a Windows-first project for coordinating low-cost coding agents. The local Python control plane stores branching sessions, compacts active context, and searches workspace memory. The planned desktop command center will show approvals, agent activity, and task dependencies while builds and app previews run on the Windows workstation.
+Agent Harness is a Windows-first desktop console and local Python orchestrator for coordinating coding agents. It combines approval-gated LangGraph swarms, isolated Git worktrees, Docker test sandboxes, and provider-aware budgets.
+
+```mermaid
+flowchart LR
+    Desktop["Tauri desktop"] --> API["Loopback FastAPI + SQLite"]
+    API --> Swarm["LangGraph swarm"]
+    Swarm --> Worktrees["Git worktrees"]
+    Worktrees --> Sandbox["Docker test sandbox"]
+    Desktop --> Preview["Local Docker preview"]
+    API --> Providers["API keys or ChatGPT OAuth"]
+```
+
+The core prompt and four tool schemas measure 271 tokens with cl100k_base and 279 with o200k_base. Runs keep scoped worker handoffs and model budgets, and the desktop provides approvals, usage estimates, notifications, and a panic control. Optional Azure infrastructure runs a separate orchestrator with bearer authentication. Remote desktop support and Windows worker dispatch are planned post-v1.
 
 ## Windows quickstart
 
@@ -16,6 +28,16 @@ py -m venv .venv
 Use `python` in place of `py` if your installation provides that command. Calling the virtual environment's Python directly works without activating a PowerShell script. See the [Python Windows guide](https://docs.python.org/3.12/using/windows.html) and [virtual environment reference](https://docs.python.org/3.12/library/venv.html).
 
 Open [the local API docs](http://127.0.0.1:8765/docs). You can create sessions, fork branches, add searchable memory, and run inference jobs there. State is saved under `.agent-harness`. Copy `.env.example` to `.env` to configure providers or override the workspace and data paths. Sessions and memory work without provider credentials.
+
+For the desktop, install Node.js 22.12 or newer. In a second PowerShell window, run:
+
+```powershell
+Set-Location apps/desktop
+npm.cmd ci
+npm.cmd run dev
+```
+
+Open `http://127.0.0.1:5173`. Building the native Tauri `.exe` requires Rust and Cargo with the MSVC toolchain, Microsoft C++ Build Tools with the Desktop development with C++ workload, and the WebView2 runtime. See the [desktop guide](apps/desktop/README.md).
 
 In a second PowerShell window, run the checks from the repo root. The tokenizer tests download two public vocabularies on the first run.
 

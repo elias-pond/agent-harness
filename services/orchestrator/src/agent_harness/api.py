@@ -1,4 +1,6 @@
 import asyncio
+import ipaddress
+import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
@@ -51,6 +53,14 @@ class MemoryEntry(BaseModel):
 
 def create_app(settings: Settings | None = None, *, transport: httpx.BaseTransport | None = None) -> FastAPI:
     config = settings or Settings.from_root(Path.cwd())
+    host = config.options.get("HARNESS_BIND_HOST") or "127.0.0.1"
+    try:
+        loopback = ipaddress.ip_address(host).is_loopback
+    except ValueError as error:
+        raise ValueError("HARNESS_BIND_HOST must be an IP address.") from error
+    token = config.options.get("HARNESS_API_TOKEN") or ""
+    if not loopback and (len(token) < 32 or not token.isascii() or not token.isprintable() or " " in token):
+        raise ValueError("Non-loopback binding requires HARNESS_API_TOKEN with at least 32 printable ASCII characters.")
     db = Database(config.data_dir / "state.sqlite3")
     sessions = SessionStore(db, config.data_dir / "sessions", LOCAL_USER_ID, LOCAL_WORKSPACE_ID)
     memory = Memory(db, config.workspace_root, LOCAL_USER_ID, LOCAL_WORKSPACE_ID)
@@ -90,7 +100,12 @@ def create_app(settings: Settings | None = None, *, transport: httpx.BaseTranspo
                 await run_in_threadpool(app.state.preview.stop)
 
     app = FastAPI(title="Agent Harness", version="0.1.0", lifespan=lifespan)
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
+    allowed_hosts = ["localhost", "127.0.0.1", host]
+    allowed_hosts.extend(item.strip() for item in (config.options.get("HARNESS_ALLOWED_HOSTS") or "").split(",")
+                         if item.strip())
+    if any("*" in item for item in allowed_hosts):
+        raise ValueError("Wildcard hosts are disabled.")
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts)
     app.include_router(inference_router)
     app.include_router(swarm_router)
     app.include_router(background_router)
@@ -100,6 +115,11 @@ def create_app(settings: Settings | None = None, *, transport: httpx.BaseTranspo
 
     @app.middleware("http")
     async def same_origin(request: Request, call_next):
+        if not loopback:
+            authorization = request.headers.get("authorization", "")
+            if not secrets.compare_digest(authorization.encode("utf-8"), f"Bearer {token}".encode("ascii")):
+                return JSONResponse({"detail": "Bearer authentication required."}, status_code=401,
+                                    headers={"WWW-Authenticate": "Bearer", "Cache-Control": "no-store"})
         if request.method == "GET" and request.url.path == CALLBACK:
             return await call_next(request)
         origin = request.headers.get("origin")

@@ -22,4 +22,6 @@ Scheduled work requires a new approval per occurrence. Disabling persistent mode
 
 ## Integration requirements
 
+For a non-loopback `HARNESS_BIND_HOST`, the packaged entrypoint requires `HARNESS_API_TOKEN` and rejects requests without its bearer header. Set exact additional hostnames with `HARNESS_ALLOWED_HOSTS`. This is a shared single-user credential, and authorization grants access to the whole workspace. Send it only over an encrypted private connection such as Tailscale. Reverse proxies must not bypass the guard, and direct Uvicorn invocations must use the same bind setting. Browser OAuth callbacks and the webhook route cannot supply both their existing flow and the bearer header. Use local mode for those flows.
+
 Future hosted deployments require authenticated workspace scoping and private networking. Credential adapters use encryption keys from the environment or OS keychain. Sandbox containers run as a non-root user with bounded resources. Approval enforcement belongs in the execution host, and any full-autonomy setting requires an explicit operator action.

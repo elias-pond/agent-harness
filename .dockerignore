@@ -1,0 +1,15 @@
+**
+!services/
+!services/orchestrator/
+!services/orchestrator/pyproject.toml
+!services/orchestrator/src/
+!services/orchestrator/src/agent_harness/
+!services/orchestrator/src/agent_harness/*.py
+!services/orchestrator/src/agent_harness/schema.sql
+!skills/
+!skills/*.md
+!infra/
+!infra/docker/
+!infra/docker/Dockerfile.control-plane
+services/orchestrator/.pytest_cache
+services/orchestrator/.pytest_cache/**

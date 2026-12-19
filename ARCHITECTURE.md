@@ -1,6 +1,6 @@
 # Agent Harness architecture
 
-The Windows desktop app is the operator console. Local sandboxes build and test apps, and the console embeds their loopback previews. An optional Linux control plane tracks schedules and dispatches jobs to the Windows worker over a private Tailscale connection. Its region and hosting option are deployment settings.
+The Windows desktop app is the operator console. Local sandboxes build and test apps, and the console embeds their loopback previews. An optional Linux deployment runs an independent orchestrator. Authenticated dispatch from that host to a Windows worker is planned post-v1.
 
 ```mermaid
 flowchart LR
@@ -20,7 +20,7 @@ flowchart LR
         State["Persistent control-plane state"]
         Control --> State
     end
-    Worker <-->|Authenticated dispatch over Tailscale| Control
+    Worker -.->|Planned dispatch| Control
 ```
 
 ## Local core
@@ -35,6 +35,6 @@ The four default tool schemas are `read`, `write`, `edit`, and `bash`. The Pytho
 - **Wave 4** runs a LangGraph plan, parallel delegation, and review sequence. The Headmaster can split a packet into disjoint 2–5 file assignments when dynamic spawning is enabled. Children divide the packet token allowance and each has its own step and dollar ceiling. Up to four workers run concurrently. Two failed attempts advance only that worker to the mid tier, then two further failures advance it to the Headmaster. Model calls share a worker task budget across tiers. The planner and reviewer have separate budgets. Provider pauses retain job IDs in SQLite for replay. Session branches hold the goal and handoff cards. Each run checks out a pinned HEAD, combines worker commits in a temporary checkout and publishes a local integration branch after Docker tests and model review pass.
 - **Wave 5** runs separate lifespan tasks for inference retries, schedule ticks, approved dispatch and notification delivery. SQLite stores timer deadlines, webhook receipts and the inbox. One transaction creates each scheduled run and its approval. SQLite triggers record swarm transitions so the inbox survives process restarts. Per-run file locks distinguish a live worker from an abandoned run. Role skills load into the approval snapshot, and the separate MCP discovery endpoint launches only configured stdio servers.
 - **Wave 6** serves the compiled React console from FastAPI and uses the same loopback origin in Tauri. SSE replays durable notifications by ID and emits updated task, job, and run snapshots. The static preview uses an operator-configured build directory mounted read-only in a loopback-published Docker container. The sandboxed preview frame has no desktop IPC. Panic cancellation fences new claims on cancelled work, disables scheduled dispatch, and stops containers managed by the local process. In-flight provider calls retain their reservations until accounting completes.
-- **Wave 7** adds a private Azure VM deployment and a Container Apps alternative. The Windows worker remains responsible for local builds and previews.
+- **Wave 7** adds an optional bearer guard for non-loopback binds and Azure deployment templates. The current desktop communicates with its local API. Remote worker dispatch, remote desktop authentication, and production-ready Container Apps persistence are post-v1 work.
 
 See [SECURITY.md](docs/SECURITY.md) for local development and integration boundaries.
