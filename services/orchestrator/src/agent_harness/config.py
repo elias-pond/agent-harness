@@ -10,7 +10,7 @@ OPTIONS = (
     "HARNESS_TELEGRAM_TOKEN", "HARNESS_TELEGRAM_CHAT",
     "HARNESS_SMTP_HOST", "HARNESS_SMTP_PORT", "HARNESS_SMTP_USER", "HARNESS_SMTP_PASSWORD",
     "HARNESS_EMAIL_FROM", "HARNESS_EMAIL_TO",
-    "HARNESS_DOCKER_WSL",
+    "HARNESS_DOCKER_WSL", "HARNESS_DESKTOP_DIST", "HARNESS_PREVIEW_DIR",
     "HARNESS_WORKSPACE_ROOT", "HARNESS_DATA_DIR", "HARNESS_MODELS_FILE", "HARNESS_CREDENTIAL_KEY",
     "HARNESS_CHATGPT_OAUTH_CLIENT_ID", "HARNESS_CHATGPT_OAUTH_REDIRECT_URI", "OPENAI_API_KEY",
     "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY", "OLLAMA_BASE_URL", "OLLAMA_MODEL",
@@ -31,6 +31,9 @@ class Settings:
         options["HARNESS_SKILLS_DIR"] = str((root / (options["HARNESS_SKILLS_DIR"] or "skills")).resolve())
         if options["HARNESS_MCP_FILE"]:
             options["HARNESS_MCP_FILE"] = str((root / options["HARNESS_MCP_FILE"]).resolve())
+        for key in ("HARNESS_DESKTOP_DIST", "HARNESS_PREVIEW_DIR"):
+            if options[key]:
+                options[key] = str((root / options[key]).resolve())
         workspace = options.get("HARNESS_WORKSPACE_ROOT") or "."
         data = options.get("HARNESS_DATA_DIR") or ".agent-harness"
         models_file = options.get("HARNESS_MODELS_FILE")

@@ -66,8 +66,11 @@ class DockerSandbox:
     def test(self, tree: Path, argv: list[str]) -> bool:
         # The Linux timeout also kills the test if the Windows client disconnects.
         location = "/work/" + tree.resolve().relative_to(self.directory).as_posix()
+        container = self.container
+        if not container:
+            raise ExecutionError("Docker sandbox stopped.")
         result = subprocess.run([
-            *self.command, "exec", "--workdir", location, self.container,
+            *self.command, "exec", "--workdir", location, container,
             "timeout", "-k", "2", "--", "45", *argv,
         ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
         if result.returncode in (125, 126, 127):
@@ -75,5 +78,10 @@ class DockerSandbox:
         return result.returncode == 0
 
     def __exit__(self, *exc):
-        subprocess.run([*self.command, "rm", "--force", self.container],
-                       check=True, timeout=30, capture_output=True)
+        self.stop()
+
+    def stop(self):
+        if self.container:
+            subprocess.run([*self.command, "rm", "--force", self.container],
+                           check=True, timeout=30, capture_output=True)
+            self.container = None

@@ -2,7 +2,9 @@
 
 import json
 import subprocess
+from contextlib import contextmanager
 from pathlib import Path
+from threading import RLock
 from typing import Annotated
 from uuid import uuid4
 
@@ -15,7 +17,7 @@ from .context import Message
 from .discovery import Discovery
 from .inference import Inference, JobConflict, JobMissing
 from .models import Budget, Generation
-from .sandbox import ExecutionError, git
+from .sandbox import DockerSandbox, ExecutionError, git
 from .sessions import SessionStore
 from .swarm import WARNING, Coordinator, Role, Spec
 from .tools import workspace_path
@@ -32,6 +34,33 @@ class Swarms:
         self.inference, self.sessions, self.distro = inference, sessions, distro
         self.db, self.scope = inference.db, inference.scope
         self.discovery = discovery
+        self.gate = RLock()
+        self.sandboxes: set[DockerSandbox] = set()
+
+    @contextmanager
+    def active(self, run_id: str):
+        with self.gate:
+            with self.db.connection() as conn:
+                row = conn.execute("SELECT state FROM swarm_runs WHERE user_id=? AND workspace_id=? AND id=?",
+                                   (*self.scope, run_id)).fetchone()
+            if row["state"] != "running":
+                raise ExecutionError("Run stopped.")
+            yield
+
+    @contextmanager
+    def sandbox(self, run_id: str, sandbox):
+        if not isinstance(sandbox, DockerSandbox):
+            yield None
+            return
+        with self.active(run_id):
+            sandbox.__enter__()
+            self.sandboxes.add(sandbox)
+        try:
+            yield sandbox
+        finally:
+            with self.gate:
+                sandbox.stop()
+                self.sandboxes.discard(sandbox)
 
     def prepare(self, spec: Spec):
         for packet in spec.packets:
@@ -106,6 +135,20 @@ class Swarms:
 
     def ask(self, run: dict, step: str, role: Role, payload: dict, tokens: int = 65536) -> str:
         """Replay finished steps and reuse the same capped task across worker escalations."""
+        with self.active(run["id"]):
+            job_id = self.step_job(run, step, role, payload, tokens)
+        job = self.inference.get(job_id)
+        if job.state == "ready":
+            try:
+                job = self.inference.run(job_id)
+            except JobConflict:
+                job = self.inference.get(job_id)
+        with self.active(run["id"]):
+            if job.state != "completed":
+                raise Paused()
+            return job.completion.text
+
+    def step_job(self, run: dict, step: str, role: Role, payload: dict, tokens: int) -> str:
         scope = (*self.scope, run["id"])
         group = step.split("/")[0]
         with self.db.connection() as conn:
@@ -131,12 +174,7 @@ class Swarms:
             job_id = self.inference.create_job(task_id, role.connection, request)
             with self.db.connection() as conn:
                 conn.execute("INSERT INTO swarm_steps VALUES (?,?,?,?,?)", (*scope, step, job_id))
-        job = self.inference.get(job_id)
-        if job.state == "ready":
-            job = self.inference.run(job_id)
-        if job.state != "completed":
-            raise Paused()
-        return job.completion.text
+        return job_id
 
     def execution_lock(self, run_id: str):
         return FileLock(self.db.path.parent / f"run-{run_id}.lock", timeout=0)
@@ -190,7 +228,9 @@ class Swarms:
             def ask(step, role, payload, tokens=65536):
                 return self.ask(run, step, role, payload, tokens)
 
-            outcome = Coordinator(self.root, base, run_id, spec, ask, self.distro).execute()
+            outcome = Coordinator(self.root, base, run_id, spec, ask, self.distro,
+                                  guard=lambda: self.active(run_id),
+                                  sandbox_context=lambda box: self.sandbox(run_id, box)).execute()
             result = {"cards": [card.model_dump() for card in outcome["cards"]],
                       "branch": outcome.get("branch"), "blocker": outcome.get("blocker")}
             state = "completed" if result["branch"] else "blocked"
@@ -204,7 +244,8 @@ class Swarms:
             result = {"blocker": "Invalid model output, unsafe file, or unavailable execution environment."}
         finally:
             with self.db.connection() as conn:
-                conn.execute("UPDATE swarm_runs SET state=?,result=? WHERE user_id=? AND workspace_id=? AND id=?",
+                conn.execute("""UPDATE swarm_runs SET state=?,result=?
+                                WHERE user_id=? AND workspace_id=? AND id=? AND state='running'""",
                              (state, json.dumps(result), *self.scope, run_id))
         return self.get(run_id)
 

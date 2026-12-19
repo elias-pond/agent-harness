@@ -90,6 +90,16 @@ CREATE TABLE IF NOT EXISTS task_budgets (
         REFERENCES tasks(user_id, workspace_id, id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS agent_profiles (
+    user_id TEXT NOT NULL,
+    workspace_id TEXT NOT NULL,
+    agent_id TEXT NOT NULL,
+    profile TEXT NOT NULL,
+    PRIMARY KEY (user_id, workspace_id, agent_id),
+    FOREIGN KEY (user_id, workspace_id, agent_id)
+        REFERENCES agents(user_id, workspace_id, id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS inference_jobs (
     user_id TEXT NOT NULL,
     workspace_id TEXT NOT NULL,

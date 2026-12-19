@@ -40,6 +40,17 @@ class Discovery:
         except UnicodeError as error:
             raise HTTPException(422, "Expected UTF-8 Markdown.") from error
 
+    def create(self, name: str, instructions: str):
+        data = instructions.encode("utf-8")
+        if len(data) > 8192:
+            raise HTTPException(413, "Skill exceeds 8 KiB.")
+        self.directory.mkdir(parents=True, exist_ok=True)
+        try:
+            with (self.directory / f"{name}.md").open("xb") as output:
+                output.write(data)
+        except FileExistsError as error:
+            raise HTTPException(409, "Skill already exists.") from error
+
     async def tool_search(self, server: str, query: str) -> list[dict]:
         """Search one operator-configured stdio server without invoking any discovered tool."""
         if not self.config:

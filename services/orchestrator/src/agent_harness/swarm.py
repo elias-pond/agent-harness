@@ -120,15 +120,17 @@ def graph(run):
 
 
 class Coordinator:
-    def __init__(self, repo: Path, base: str, run_id: str, spec: Spec, ask, distro: str | None):
+    def __init__(self, repo: Path, base: str, run_id: str, spec: Spec, ask, distro: str | None,
+                 guard=nullcontext, sandbox_context=None):
         self.repo, self.base, self.run_id = repo, base, run_id
         self.spec, self.ask, self.distro = spec, ask, distro
+        self.guard, self.sandbox_context = guard, sandbox_context
 
     def execute(self) -> State:
         with TemporaryDirectory(prefix="harness-") as folder:
             self.directory = Path(folder).resolve()
             sandbox = DockerSandbox(self.repo, self.directory, self.distro) if self.spec.test else nullcontext()
-            with sandbox as self.sandbox:
+            with (self.sandbox_context(sandbox) if self.sandbox_context else sandbox) as self.sandbox:
                 return graph(self).invoke({})
 
     def plan(self, _state: State):
@@ -220,8 +222,9 @@ class Coordinator:
         if any(card.blockers for card in cards):
             return {"blocker": "Worker attempts exhausted."}
         if not self.sandbox:
-            for index, card in enumerate(cards):
-                git(self.repo, "branch", f"harness/{self.run_id}/worker-{index}", card.commit)
+            with self.guard():
+                for index, card in enumerate(cards):
+                    git(self.repo, "branch", f"harness/{self.run_id}/worker-{index}", card.commit)
             return {"blocker": "Integration requires passing Docker tests."}
         with worktree(self.repo, self.directory / "integration", self.base) as tree:
             for card in cards:
@@ -240,5 +243,6 @@ class Coordinator:
             if not verdict.accept:
                 return {"blocker": verdict.reason}
             branch = f"harness/{self.run_id}"
-            git(tree, "branch", branch, "HEAD")
+            with self.guard():
+                git(tree, "branch", branch, "HEAD")
             return {"branch": branch}

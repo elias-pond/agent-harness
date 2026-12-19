@@ -8,12 +8,14 @@ from fastapi import FastAPI, Query, Request, Response
 from fastapi import Path as PathParameter
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StringConstraints
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .background_api import poll, router as background_router
 from .config import Settings
 from .discovery import Discovery
+from .desktop_api import Preview, router as desktop_router
 from .notifications import Notifications, adapters
 from .scheduler import Scheduler
 from .context import Context, Message
@@ -73,6 +75,8 @@ def create_app(settings: Settings | None = None, *, transport: httpx.BaseTranspo
             app.state.scheduler = scheduler
             app.state.webhook_token = config.options.get("HARNESS_WEBHOOK_TOKEN")
             app.state.notifications = Notifications(db, scope, adapters(http, config.options))
+            app.state.preview = Preview(config.options.get("HARNESS_PREVIEW_DIR"),
+                                        config.options.get("HARNESS_DOCKER_WSL"))
             await run_in_threadpool(scheduler.reconcile)
             stop = asyncio.Event()
             operations = (app.state.inference.run_due, scheduler.tick, scheduler.dispatch,
@@ -83,12 +87,16 @@ def create_app(settings: Settings | None = None, *, transport: httpx.BaseTranspo
             finally:
                 stop.set()
                 await asyncio.gather(*tasks)
+                await run_in_threadpool(app.state.preview.stop)
 
     app = FastAPI(title="Agent Harness", version="0.1.0", lifespan=lifespan)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
     app.include_router(inference_router)
     app.include_router(swarm_router)
     app.include_router(background_router)
+    app.include_router(desktop_router)
+    if directory := config.options.get("HARNESS_DESKTOP_DIST"):
+        app.mount("/desktop", StaticFiles(directory=directory, html=True), name="desktop")
 
     @app.middleware("http")
     async def same_origin(request: Request, call_next):
@@ -99,7 +107,13 @@ def create_app(settings: Settings | None = None, *, transport: httpx.BaseTranspo
             origin is not None and origin != f"{request.url.scheme}://{request.url.netloc}"
         ):
             return JSONResponse({"detail": "Cross-origin requests are disabled."}, status_code=403)
-        return await call_next(request)
+        response = await call_next(request)
+        if request.url.path.startswith("/desktop/"):
+            response.headers["Content-Security-Policy"] = (
+                "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+                "frame-src http://127.0.0.1:*; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
+            )
+        return response
 
     @app.exception_handler(RecordMissing)
     async def missing_record(_request: Request, _error: RecordMissing) -> JSONResponse:

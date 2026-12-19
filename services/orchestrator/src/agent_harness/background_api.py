@@ -93,6 +93,17 @@ def skills(request: Request):
     return request.app.state.discovery.skills()
 
 
+class CreateSkill(BaseModel):
+    name: str = Field(pattern=r"^[a-z0-9_-]{1,64}$")
+    instructions: str = Field(min_length=1, max_length=8192)
+
+
+@router.post("/skills", status_code=201)
+def create_skill(body: CreateSkill, request: Request):
+    request.app.state.discovery.create(body.name, body.instructions)
+    return {"name": body.name}
+
+
 @router.get("/skills/{name}")
 def load_skill(name: str, request: Request):
     return {"name": name, "instructions": request.app.state.discovery.load(name)}

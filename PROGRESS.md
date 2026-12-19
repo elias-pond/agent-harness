@@ -7,7 +7,7 @@
 | 3 | Providers, auth, usage limits, and caps | Complete |
 | 4 | LangGraph swarm engine and Docker sandboxes | Complete |
 | 5 | Persistent scheduler, notifications, and MCP | Complete |
-| 6 | Windows desktop command center | Pending |
+| 6 | Windows desktop command center | Complete (native build pending toolchain) |
 | 7 | Azure, Tailscale, and end-to-end verification | Pending |
 
 ## Wave 1 verification
@@ -81,6 +81,29 @@ $testTemp = ".agent-harness\pytest-$([guid]::NewGuid().ToString('N'))"
 - Verified UTC scheduling, concurrent webhook deduplication, restart persistence, approval gating, interrupted-run handling, notification status, scoped skill snapshots, a real stdio MCP server, and Docker integration. Outbound adapter tests used HTTP and SMTP fixtures. No live messages were sent.
 - Persistent mode defaults off and runs while the API process is alive. Each scheduled run needs approval. External delivery is best effort. Inspect interrupted runs before replacing their timer. See README.md and docs/SECURITY.md for setup and recovery.
 
+## Wave 6 verification
+
+Executed on Windows with Node 26.15.1, npm 11.21.3, Python 3.12 and Docker Engine in WSL Ubuntu.
+
+```powershell
+Push-Location apps/desktop
+npm.cmd run typecheck
+npm.cmd run build
+npm.cmd run tauri -- info
+Pop-Location
+$env:TIKTOKEN_CACHE_DIR = "$PWD\.agent-harness\devtools\tiktoken"
+$env:HARNESS_DOCKER_WSL = "Ubuntu"
+$env:HARNESS_TEST_DOCKER = "1"
+$testTemp = ".agent-harness\pytest-$([guid]::NewGuid().ToString('N'))"
+.\.venv\Scripts\python.exe -m pytest services/orchestrator/tests -q --tb=short -p no:cacheprovider --basetemp $testTemp
+.\.venv\Scripts\python.exe -m compileall -q services/orchestrator/src services/orchestrator/tests
+git diff --cached --check
+```
+
+- Typecheck, the Vite production build, Python compilation, and the staged diff check passed. All 43 backend tests passed with Docker enabled. New coverage includes preview startup, loopback static content and teardown, notification ID replay, profile and cap persistence, skill creation, and cancellation while preserving in-flight usage accounting.
+- A live FastAPI and Vite HTTP smoke test fetched the production UI and script, created a bot through the dev proxy, rejected a cross-origin mutation, and received the SSE workspace snapshot. Browser interaction and the native WebView2 window are unverified.
+- Tauri CLI 2.13.1 detected WebView2 120.0.2210.77. Rust, Cargo and Microsoft C++ Build Tools were unavailable, so the native executable was unverified. Live OAuth, provider quota and model switching used no real provider account in Wave 6. See [desktop setup](apps/desktop/README.md).
+
 ## Next handoff
 
-**Wave 6** builds the Tauri v2 Windows desktop with React, TypeScript, Tailwind and Lucide. Use the existing swarm, provider, usage and background routes. Add the live WebSocket stream with notification ID replay, command center, Kanban and DAG, local preview, approval and Full Autonomy warning dialogs, and panic cancellation with container teardown. Preserve the loopback origin boundary when adding desktop access. Run npm typecheck alongside backend verification.
+Install the Windows native toolchain and smoke-test the executable with a configured model account, including real sign-in, quota recovery, and the WebView2 preview. Then start **Wave 7** by deploying the private control plane and testing the Windows worker end to end over Tailscale.

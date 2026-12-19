@@ -66,7 +66,7 @@ class Inference:
             for name, model in self.models.items()
         ]
 
-    def create_agent(self, name: str, budget: Budget) -> str:
+    def create_agent(self, name: str, budget: Budget, profile: str | None = None) -> str:
         agent_id = uuid4().hex
         with self.db.connection() as conn:
             conn.execute(
@@ -74,6 +74,8 @@ class Inference:
                 (*self.scope, agent_id, name),
             )
             conn.execute("INSERT INTO agent_budgets VALUES (?, ?, ?, ?)", (*self.scope, agent_id, budget.model_dump_json()))
+            if profile is not None:
+                conn.execute("INSERT INTO agent_profiles VALUES (?, ?, ?, ?)", (*self.scope, agent_id, profile))
         return agent_id
 
     def create_task(self, agent_id: str, goal: str, budget: Budget) -> str:
@@ -175,7 +177,7 @@ class Inference:
             row = self._lookup(conn, "inference_jobs", job_id)
             if scheduled and (row["state"] != "paused" or row["retry_at"] is None or row["retry_at"] > now):
                 return None
-            if row["state"] in ("running", "completed", "uncertain"):
+            if row["state"] in ("running", "completed", "uncertain", "cancelled"):
                 raise JobConflict(f"Job is {row['state']}.")
             if switch and switch != row["connection"] and row["state"] != "paused":
                 raise JobConflict("Pause the job before switching connections.")
@@ -222,6 +224,7 @@ class Inference:
                        limits: list[dict], now: int) -> None:
         with self.db.connection() as conn:
             conn.execute("BEGIN IMMEDIATE")
+            cancelled = self._lookup(conn, "inference_jobs", claim.job_id)["state"] == "cancelled"
             if limits:
                 conn.execute(
                     """INSERT INTO provider_limits VALUES (?, ?, ?, ?, ?)
@@ -243,6 +246,10 @@ class Inference:
                 state, reason = "uncertain", failure.reason
             else:
                 assert failure is not None
+                if cancelled:
+                    conn.execute("""UPDATE inference_jobs SET reserved_tokens=0,reserved_cost=NULL
+                                    WHERE user_id=? AND workspace_id=? AND id=?""", (*self.scope, claim.job_id))
+                    return
                 retry_at = None
                 if failure.retryable and claim.attempt < MAX_ATTEMPTS:
                     retry_at = now + max(2 ** claim.attempt, failure.retry_after)
@@ -258,7 +265,8 @@ class Inference:
             conn.execute(
                 """UPDATE inference_jobs SET state=?, reason=?, result=?, reserved_tokens=0, reserved_cost=NULL
                    WHERE user_id=? AND workspace_id=? AND id=?""",
-                (state, reason, completion.model_dump_json() if completion else None, *self.scope, claim.job_id),
+                ("cancelled" if cancelled else state, "panic" if cancelled else reason,
+                 completion.model_dump_json() if completion and not cancelled else None, *self.scope, claim.job_id),
             )
 
     def run(self, job_id: str, switch: str | None = None, approve: bool = False, *, scheduled: bool = False) -> JobView:
