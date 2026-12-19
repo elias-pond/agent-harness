@@ -5,6 +5,11 @@ from pathlib import Path
 from dotenv import dotenv_values
 
 OPTIONS = (
+    "HARNESS_WEBHOOK_TOKEN", "HARNESS_MCP_FILE", "HARNESS_SKILLS_DIR",
+    "HARNESS_DISCORD_URL", "HARNESS_SLACK_URL", "HARNESS_NOTIFY_URL",
+    "HARNESS_TELEGRAM_TOKEN", "HARNESS_TELEGRAM_CHAT",
+    "HARNESS_SMTP_HOST", "HARNESS_SMTP_PORT", "HARNESS_SMTP_USER", "HARNESS_SMTP_PASSWORD",
+    "HARNESS_EMAIL_FROM", "HARNESS_EMAIL_TO",
     "HARNESS_DOCKER_WSL",
     "HARNESS_WORKSPACE_ROOT", "HARNESS_DATA_DIR", "HARNESS_MODELS_FILE", "HARNESS_CREDENTIAL_KEY",
     "HARNESS_CHATGPT_OAUTH_CLIENT_ID", "HARNESS_CHATGPT_OAUTH_REDIRECT_URI", "OPENAI_API_KEY",
@@ -23,6 +28,9 @@ class Settings:
         """Resolve local paths from the launch directory, with environment overrides."""
         file_values = dotenv_values(root / ".env", interpolate=False)
         options = {key: os.getenv(key, file_values.get(key)) for key in OPTIONS}
+        options["HARNESS_SKILLS_DIR"] = str((root / (options["HARNESS_SKILLS_DIR"] or "skills")).resolve())
+        if options["HARNESS_MCP_FILE"]:
+            options["HARNESS_MCP_FILE"] = str((root / options["HARNESS_MCP_FILE"]).resolve())
         workspace = options.get("HARNESS_WORKSPACE_ROOT") or "."
         data = options.get("HARNESS_DATA_DIR") or ".agent-harness"
         models_file = options.get("HARNESS_MODELS_FILE")

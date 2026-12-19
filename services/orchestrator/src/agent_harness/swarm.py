@@ -44,6 +44,7 @@ class Role(Strict):
     connection: ModelId
     thinking: Thinking = "low"
     instructions: Text = "Meet the acceptance criteria."
+    skill: Annotated[str, StringConstraints(pattern=r"^[a-z0-9_-]{1,64}$")] | None = None
 
 
 class Spec(Strict):

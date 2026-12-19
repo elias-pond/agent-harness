@@ -6,7 +6,7 @@
 | 2 | Local orchestrator, sessions, memory, and tools | Complete |
 | 3 | Providers, auth, usage limits, and caps | Complete |
 | 4 | LangGraph swarm engine and Docker sandboxes | Complete |
-| 5 | Persistent scheduler, notifications, and MCP | Pending |
+| 5 | Persistent scheduler, notifications, and MCP | Complete |
 | 6 | Windows desktop command center | Pending |
 | 7 | Azure, Tailscale, and end-to-end verification | Pending |
 
@@ -64,6 +64,23 @@ wsl.exe -d Ubuntu -- docker ps -a --filter name=harness- --format '{{.Names}}'
 - Offline provider fixtures exercised the API. Browser tests and live provider calls were outside this verification. Without `HARNESS_TEST_DOCKER`, pytest skips the Docker integration case.
 - The run API is synchronous. Paused jobs resume through saved inference steps, with tests rerun in fresh worktrees. A process killed mid-run can leave a running row, temporary Git metadata or a container requiring reconciliation. The test image contains Python and its standard library. Use a project-specific image build for extra test dependencies.
 
+## Wave 5 verification
+
+Executed on Windows with Python 3.12.16 and the Wave 4 sandbox image in WSL Ubuntu.
+
+```powershell
+$env:TIKTOKEN_CACHE_DIR = "$PWD\.agent-harness\devtools\tiktoken"
+$env:HARNESS_DOCKER_WSL = "Ubuntu"
+$env:HARNESS_TEST_DOCKER = "1"
+$testTemp = ".agent-harness\pytest-$([guid]::NewGuid().ToString('N'))"
+.\.venv\Scripts\python.exe -m pytest services/orchestrator/tests -q --tb=short -p no:cacheprovider --basetemp $testTemp
+.\.venv\Scripts\python.exe -m compileall -q services/orchestrator/src services/orchestrator/tests
+```
+
+- All 40 tests passed. Compilation and the offline locked environment check passed. The base prompt plus four tool schemas measured 271 tokens on cl100k_base and 279 on o200k_base.
+- Verified UTC scheduling, concurrent webhook deduplication, restart persistence, approval gating, interrupted-run handling, notification status, scoped skill snapshots, a real stdio MCP server, and Docker integration. Outbound adapter tests used HTTP and SMTP fixtures. No live messages were sent.
+- Persistent mode defaults off and runs while the API process is alive. Each scheduled run needs approval. External delivery is best effort. Inspect interrupted runs before replacing their timer. See README.md and docs/SECURITY.md for setup and recovery.
+
 ## Next handoff
 
-**Wave 5** adds persistent scheduling, cron, heartbeat and webhook triggers, notification delivery, deferred MCP tool discovery and sample skills. Reuse `Swarms` in `swarm_api.py` and the existing inference retry poll. Preserve the approval boundary when dispatching scheduled work. Reconcile interrupted runs before retrying to avoid duplicate spend or branch creation.
+**Wave 6** builds the Tauri v2 Windows desktop with React, TypeScript, Tailwind and Lucide. Use the existing swarm, provider, usage and background routes. Add the live WebSocket stream with notification ID replay, command center, Kanban and DAG, local preview, approval and Full Autonomy warning dialogs, and panic cancellation with container teardown. Preserve the loopback origin boundary when adding desktop access. Run npm typecheck alongside backend verification.

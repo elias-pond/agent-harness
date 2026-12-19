@@ -57,6 +57,30 @@ Review the returned action, including files, model destinations, budget and comm
 
 Omit the test command for a Git-only run. Successful workers leave review branches under `harness/<id>/worker-*` and integration stays blocked. For optional browser tests, set `HARNESS_UI_PROJECT` to the absolute path of a trusted UI test directory and run `docker compose -f infra/docker/docker-compose.yml --profile playwright run --rm playwright`. This standalone profile downloads the matching Python package and runs unittest discovery with browser binaries available.
 
+## Persistent mode
+
+Keep the local API running. In the [API docs](http://127.0.0.1:8765/docs), use `PUT /persistent` with `{"enabled":true}`. The setting survives restarts. Save the swarm example above as a local PowerShell object to create an interval schedule.
+
+```powershell
+$api = 'http://127.0.0.1:8765'
+$spec = Get-Content -Raw .agent-harness\swarm.json | ConvertFrom-Json
+$rule = @{ kind = 'heartbeat'; seconds = 3600; spec = $spec }
+Invoke-RestMethod "$api/schedules" -Method Post -ContentType application/json -Body ($rule | ConvertTo-Json -Depth 12)
+Invoke-RestMethod "$api/notifications?after=0"
+```
+
+Use `kind = 'cron'` with `cron = '0 9 * * 1-5'` for weekdays at 09:00 UTC, or `kind = 'webhook'` with only the spec. Each trigger requests a fresh approval. Approve the run through the swarm decision endpoint and the runner starts it automatically. Timers coalesce missed intervals while an earlier request is outstanding. Pause individual rules with `PUT /schedules/{id}` and `{"enabled":false}`. Inspect the last poll through `GET /persistent`.
+
+To accept local webhook signals, configure `HARNESS_WEBHOOK_TOKEN` in the ignored environment and restart. Send `POST /hooks/{id}` with headers `Authorization: Bearer <token>` and `Idempotency-Key: <unique-delivery-id>`. Only the saved spec controls the run. Repeating the same delivery ID returns the same run.
+
+Notification history is available at `GET /notifications?after=<last-id>` in pages of 100. Mark an item read with `POST /notifications/{id}/read`. To enable external alerts, configure the matching destination in `.env.example` through your private `.env`. Discord, Slack and generic webhooks use HTTPS. Telegram requires a bot token and chat ID. Email uses SMTP over TLS, port 465 by default. External messages contain only a run ID and state. Delivery is best effort, with per-channel status in the local inbox.
+
+## On-demand skills and MCP
+
+List Markdown skills with `GET /skills` and read one with `GET /skills/review-diff`. Set `"skill":"review-diff"` on a reviewer role to include that file in the approved run. Skill files are limited to 8 KiB. The base prompt keeps its four core tools.
+
+For MCP discovery, set `HARNESS_MCP_FILE=.agent-harness/mcp.json`. Map each server name to a trusted executable and argument list, for example `{"project":{"command":"python","args":["C:/tools/project_server.py"]}}`. Use the absolute path of your installed server or interpreter. Submit `{"server":"project","query":"search","approve_launch":true}` to `POST /tool_search`. The configured process runs under your account during discovery. The response contains up to five matching tool schemas. Discovery never calls the tools.
+
 ## Project notes
 
 - [Architecture](ARCHITECTURE.md) describes the local runtime and optional Azure control plane.

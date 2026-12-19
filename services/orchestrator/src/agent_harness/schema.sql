@@ -191,6 +191,59 @@ CREATE TABLE IF NOT EXISTS schedules (
     FOREIGN KEY (user_id, workspace_id, agent_id) REFERENCES agents(user_id, workspace_id, id)
 );
 
+CREATE TABLE IF NOT EXISTS persistent_mode (
+    user_id TEXT NOT NULL,
+    workspace_id TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 0,
+    heartbeat_at INTEGER,
+    PRIMARY KEY (user_id, workspace_id),
+    FOREIGN KEY (user_id, workspace_id) REFERENCES workspaces(user_id, id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS schedule_rules (
+    user_id TEXT NOT NULL,
+    workspace_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    definition TEXT NOT NULL,
+    next_at INTEGER,
+    PRIMARY KEY (user_id, workspace_id, id),
+    FOREIGN KEY (user_id, workspace_id, id) REFERENCES schedules(user_id, workspace_id, id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS scheduled_runs (
+    user_id TEXT NOT NULL,
+    workspace_id TEXT NOT NULL,
+    schedule_id TEXT NOT NULL,
+    event_id TEXT NOT NULL,
+    run_id TEXT NOT NULL UNIQUE,
+    PRIMARY KEY (user_id, workspace_id, schedule_id, event_id),
+    FOREIGN KEY (user_id, workspace_id, schedule_id) REFERENCES schedules(user_id, workspace_id, id),
+    FOREIGN KEY (user_id, workspace_id, run_id) REFERENCES swarm_runs(user_id, workspace_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL,
+    workspace_id TEXT NOT NULL,
+    run_id TEXT NOT NULL,
+    state TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    read_at TEXT,
+    delivery TEXT,
+    FOREIGN KEY (user_id, workspace_id, run_id) REFERENCES swarm_runs(user_id, workspace_id, id)
+);
+CREATE INDEX IF NOT EXISTS notification_scope ON notifications(user_id, workspace_id, id);
+
+CREATE TRIGGER IF NOT EXISTS notify_swarm_insert AFTER INSERT ON swarm_runs BEGIN
+    INSERT INTO notifications(user_id, workspace_id, run_id, state)
+    VALUES (new.user_id, new.workspace_id, new.id, new.state);
+END;
+CREATE TRIGGER IF NOT EXISTS notify_swarm_update AFTER UPDATE OF state ON swarm_runs
+WHEN old.state <> new.state BEGIN
+    INSERT INTO notifications(user_id, workspace_id, run_id, state)
+    VALUES (new.user_id, new.workspace_id, new.id, new.state);
+END;
+
 CREATE TABLE IF NOT EXISTS memory_entries (
     id INTEGER PRIMARY KEY,
     user_id TEXT NOT NULL,

@@ -1,6 +1,4 @@
 import asyncio
-import logging
-import sqlite3
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
@@ -13,7 +11,11 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StringConstraints
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from .background_api import poll, router as background_router
 from .config import Settings
+from .discovery import Discovery
+from .notifications import Notifications, adapters
+from .scheduler import Scheduler
 from .context import Context, Message
 from .db import LOCAL_USER_ID, LOCAL_WORKSPACE_ID, Database
 from .inference import Inference, JobConflict, JobMissing
@@ -45,18 +47,6 @@ class MemoryEntry(BaseModel):
     body: str = Field(min_length=1, max_length=4_096)
 
 
-async def retry_paused_jobs(service: Inference, stop: asyncio.Event) -> None:
-    """Keep scheduled retries alive across restarts without blocking the event loop."""
-    while not stop.is_set():
-        try:
-            await asyncio.wait_for(stop.wait(), timeout=2)
-        except TimeoutError:
-            try:
-                await run_in_threadpool(service.run_due)
-            except (sqlite3.Error, JobMissing):
-                logging.getLogger(__name__).warning("The inference retry poll will resume next cycle.")
-
-
 def create_app(settings: Settings | None = None, *, transport: httpx.BaseTransport | None = None) -> FastAPI:
     config = settings or Settings.from_root(Path.cwd())
     db = Database(config.data_dir / "state.sqlite3")
@@ -76,20 +66,29 @@ def create_app(settings: Settings | None = None, *, transport: httpx.BaseTranspo
             providers = ProviderClient(http, config.options, stored_key=lambda provider: vault.api_key(db, provider))
             login = ChatGPTLogin(db, vault, http, config.options)
             app.state.inference = Inference(db, scope, models, providers, login)
+            app.state.discovery = Discovery(config.options)
             app.state.swarms = Swarms(config.workspace_root, app.state.inference, sessions,
-                                       config.options.get("HARNESS_DOCKER_WSL"))
+                                       config.options.get("HARNESS_DOCKER_WSL"), app.state.discovery)
+            scheduler = Scheduler(app.state.swarms)
+            app.state.scheduler = scheduler
+            app.state.webhook_token = config.options.get("HARNESS_WEBHOOK_TOKEN")
+            app.state.notifications = Notifications(db, scope, adapters(http, config.options))
+            await run_in_threadpool(scheduler.reconcile)
             stop = asyncio.Event()
-            retry_task = asyncio.create_task(retry_paused_jobs(app.state.inference, stop))
+            operations = (app.state.inference.run_due, scheduler.tick, scheduler.dispatch,
+                          app.state.notifications.deliver)
+            tasks = [asyncio.create_task(poll(operation, stop)) for operation in operations]
             try:
                 yield
             finally:
                 stop.set()
-                await retry_task
+                await asyncio.gather(*tasks)
 
     app = FastAPI(title="Agent Harness", version="0.1.0", lifespan=lifespan)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
     app.include_router(inference_router)
     app.include_router(swarm_router)
+    app.include_router(background_router)
 
     @app.middleware("http")
     async def same_origin(request: Request, call_next):
@@ -108,7 +107,7 @@ def create_app(settings: Settings | None = None, *, transport: httpx.BaseTranspo
 
     @app.exception_handler(JobMissing)
     async def missing_job_record(_request: Request, _error: JobMissing) -> JSONResponse:
-        return JSONResponse({"detail": "Inference job, task, or agent not found."}, status_code=404)
+        return JSONResponse({"detail": "Record not found."}, status_code=404)
 
     @app.exception_handler(JobConflict)
     async def conflicting_job(_request: Request, error: JobConflict) -> JSONResponse:

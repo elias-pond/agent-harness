@@ -14,6 +14,12 @@ The Python `bash` tool runs host-approved arguments under your Windows account. 
 
 Approval covers the whole submitted run, including its model destinations and retry attempts. Full Autonomy bypasses that prompt for one run and requires both `full_autonomy` and `warning_acknowledged` to be true. Clients must display the risk warning before requesting this mode. Worker models can replace approved file contents. Review local branches before integrating into your working branch. Swarms have no push, deployment or file-deletion operations.
 
+## Background work
+
+Use a dedicated random token for webhook authentication. Treat delivery IDs as nonsecret identifiers. Keep notification URLs, SMTP credentials and bot tokens in private configuration. Grant access to the ignored MCP configuration only to trusted operators. Approving discovery starts the configured executable locally, so review its path and arguments first. Use the local notification inbox for delivery status.
+
+Scheduled work requires a new approval per occurrence. Disabling persistent mode stops new timer dispatch and webhook intake. Active runs and previously authorized inference retries can still finish. On restart, inspect interrupted runs, their local branches, temporary worktrees and project containers before deciding whether to resubmit. An interrupted run holds its timer to prevent duplicate execution. Disable that rule and create a replacement after inspection.
+
 ## Integration requirements
 
 Future hosted deployments require authenticated workspace scoping and private networking. Credential adapters use encryption keys from the environment or OS keychain. Sandbox containers run as a non-root user with bounded resources. Approval enforcement belongs in the execution host, and any full-autonomy setting requires an explicit operator action.

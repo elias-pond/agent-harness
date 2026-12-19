@@ -81,12 +81,19 @@ class SessionStore:
     workspace_id: str
 
     def create(self) -> str:
-        session_id = uuid4().hex
         with self.db.connection() as conn:
-            conn.execute(
-                "INSERT INTO sessions (id, user_id, workspace_id) VALUES (?, ?, ?)",
-                (session_id, self.user_id, self.workspace_id),
-            )
+            return self.create_in(conn)
+
+    def create_in(self, conn: sqlite3.Connection, first: Message | None = None) -> str:
+        """Publish a new session and its owning run in the caller's transaction."""
+        session_id = uuid4().hex
+        conn.execute(
+            "INSERT INTO sessions (id, user_id, workspace_id) VALUES (?, ?, ?)",
+            (session_id, self.user_id, self.workspace_id),
+        )
+        if first:
+            event = Event(id=uuid4().hex, kind="append", branch="main", message=first)
+            self._record(self._path(conn, session_id), 0, event)
         return session_id
 
     def _path(self, conn: sqlite3.Connection, session_id: str) -> Path:

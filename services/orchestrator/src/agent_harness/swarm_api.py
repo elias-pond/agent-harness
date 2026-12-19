@@ -6,11 +6,13 @@ from pathlib import Path
 from typing import Annotated
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
+from filelock import FileLock, Timeout
 from langchain_core.tools import ToolException
 from pydantic import BaseModel, StrictBool, ValidationError
 
 from .context import Message
+from .discovery import Discovery
 from .inference import Inference, JobConflict, JobMissing
 from .models import Budget, Generation
 from .sandbox import ExecutionError, git
@@ -24,12 +26,14 @@ class Paused(Exception):
 
 
 class Swarms:
-    def __init__(self, root: Path, inference: Inference, sessions: SessionStore, distro: str | None):
+    def __init__(self, root: Path, inference: Inference, sessions: SessionStore, distro: str | None,
+                 discovery: Discovery):
         self.root = root.resolve()
         self.inference, self.sessions, self.distro = inference, sessions, distro
         self.db, self.scope = inference.db, inference.scope
+        self.discovery = discovery
 
-    def submit(self, spec: Spec):
+    def prepare(self, spec: Spec):
         for packet in spec.packets:
             for path in packet.paths:
                 try:
@@ -39,23 +43,34 @@ class Swarms:
         roles = [spec.headmaster, spec.worker, spec.mid, spec.reviewer or spec.headmaster]
         if any(role.connection not in self.inference.models for role in roles):
             raise JobConflict("Unknown swarm model connection.")
-        run_id = uuid4().hex
-        session = self.sessions.create()
-        self.sessions.append(session, "main", Message(role="user", content=spec.goal))
-        action = {
+        try:
+            skills = {name: self.discovery.load(name) for name in {role.skill for role in roles if role.skill}}
+        except (HTTPException, OSError) as error:
+            raise JobConflict("A selected skill could not be loaded.") from error
+        return {
             "project": str(self.root), "spec": spec.model_dump(),
+            "skills": skills,
             "models": {r.connection: self.inference.models[r.connection].model_dump(mode="json") for r in roles},
             "warning": WARNING,
         }
+
+    def insert_run(self, conn, spec: Spec, action: dict) -> str:
+        run_id = uuid4().hex
+        session = self.sessions.create_in(conn, Message(role="user", content=spec.goal))
+        conn.execute(
+            "INSERT INTO approvals (user_id,workspace_id,id,action,status) VALUES (?,?,?,?,?)",
+            (*self.scope, run_id, json.dumps(action), "autonomous" if spec.full_autonomy else "pending"),
+        )
+        conn.execute(
+            "INSERT INTO swarm_runs (user_id,workspace_id,id,session_id,state) VALUES (?,?,?,?,?)",
+            (*self.scope, run_id, session, "ready" if spec.full_autonomy else "pending"),
+        )
+        return run_id
+
+    def submit(self, spec: Spec):
+        action = self.prepare(spec)
         with self.db.connection() as conn:
-            conn.execute(
-                "INSERT INTO approvals (user_id,workspace_id,id,action,status) VALUES (?,?,?,?,?)",
-                (*self.scope, run_id, json.dumps(action), "autonomous" if spec.full_autonomy else "pending"),
-            )
-            conn.execute(
-                "INSERT INTO swarm_runs (user_id,workspace_id,id,session_id,state) VALUES (?,?,?,?,?)",
-                (*self.scope, run_id, session, "ready" if spec.full_autonomy else "pending"),
-            )
+            run_id = self.insert_run(conn, spec, action)
         return self.get(run_id)
 
     def get(self, run_id: str):
@@ -100,6 +115,8 @@ class Swarms:
             ).fetchall()
         job_id = next((row["id"] for row in rows if row["step"] == step), None)
         if job_id is None:
+            if role.skill:
+                payload = {**payload, "skill": run["action"]["skills"][role.skill]}
             body = json.dumps({"instructions": role.instructions, **payload}, ensure_ascii=False)
             if len(body) > 32768:
                 raise ExecutionError("Worker context exceeds eight messages. Split the packet.")
@@ -121,15 +138,34 @@ class Swarms:
             raise Paused()
         return job.completion.text
 
-    def execute(self, run_id: str):
+    def execution_lock(self, run_id: str):
+        return FileLock(self.db.path.parent / f"run-{run_id}.lock", timeout=0)
+
+    def execute(self, run_id: str, *, scheduled: bool = False):
         run = self.get(run_id)
+        try:
+            with self.execution_lock(run["id"]):
+                return self._execute(self.get(run_id), scheduled)
+        except Timeout as error:
+            raise JobConflict("Run is already executing.") from error
+
+    def _execute(self, run: dict, scheduled: bool):
+        run_id = run["id"]
         action = run["action"]
-        if action["project"] != str(self.root) or any(
+        changed = action["project"] != str(self.root) or any(
             name not in self.inference.models or self.inference.models[name].model_dump(mode="json") != model
             for name, model in action["models"].items()
-        ):
+        )
+        if changed and not scheduled:
             raise JobConflict("Project or model settings changed. Submit a fresh run.")
         with self.db.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            if scheduled and not conn.execute(
+                """SELECT 1 FROM schedules s JOIN persistent_mode p USING(user_id,workspace_id)
+                   WHERE user_id=? AND workspace_id=? AND s.id=? AND s.enabled=1 AND p.enabled=1""",
+                (*self.scope, action.get("schedule_id")),
+            ).fetchone():
+                raise JobConflict("Scheduled dispatch disabled.")
             claimed = conn.execute(
                 """UPDATE swarm_runs SET state='running' WHERE user_id=? AND workspace_id=? AND id=?
                    AND state IN ('ready','paused')""", (*self.scope, run_id),
@@ -138,6 +174,8 @@ class Swarms:
                 raise JobConflict("Run must be approved and ready or paused.")
         state, result = "failed", {"blocker": "Execution interrupted."}
         try:
+            if changed:
+                raise ExecutionError("Project or model settings changed. Submit a fresh run.")
             if Path(git(self.root, "rev-parse", "--show-toplevel")).resolve() != self.root:
                 raise ExecutionError("Select the Git repository root.")
             base = run["base"] or git(self.root, "rev-parse", "HEAD")
