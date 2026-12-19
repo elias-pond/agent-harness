@@ -1,0 +1,40 @@
+# Agent Harness architecture
+
+The Windows desktop app is the operator console. Local sandboxes build and test apps, and the console embeds their loopback previews. An optional Linux control plane tracks schedules and dispatches jobs to the Windows worker over a private Tailscale connection. Its region and hosting option are deployment settings.
+
+```mermaid
+flowchart LR
+    subgraph Windows["Windows workstation"]
+        Desktop["Tauri desktop"]
+        API["Local FastAPI and SQLite"]
+        Worker["Project worker and Git worktrees"]
+        Sandbox["Project Docker container"]
+        Preview["Loopback app preview"]
+        Desktop --> API
+        API --> Worker
+        Worker --> Sandbox --> Preview
+        Desktop --> Preview
+    end
+    subgraph Azure["Optional Azure control plane"]
+        Control["Private scheduler and approvals API"]
+        State["Persistent control-plane state"]
+        Control --> State
+    end
+    Worker <-->|Authenticated dispatch over Tailscale| Control
+```
+
+## Local core
+
+FastAPI provides the local interface. SQLite holds workspace ownership and indexes opted-in memory via FTS5. Session logs use provider-neutral JSONL records and named branch heads. A rewind moves a branch head to an ancestor. A fork creates an independent branch at an existing event. Compaction bounds the active context while preserving earlier events for inspection.
+
+The four default tools are `read`, `write`, `edit`, and `bash`. Python enforces filesystem scope and shell authorization. Repo guidance lives in AGENTS.md and durable notes live in MEMORY.md. Workers request relevant memory or load skills and deferred MCP tools when needed.
+
+## Planned orchestration and deployment
+
+- **Wave 3** adds provider adapters, thinking-level mappings, encrypted credentials, rolling usage and hard caps. Rate-limit pauses preserve state for retry or provider switching.
+- **Wave 4** adds a LangGraph Headmaster that sends small task packets with file scope, acceptance criteria, and a budget. Workers return structured handoffs. Two failures on a cheap model move only that subtask to a mid-tier model. The Headmaster handles unresolved work after mid-tier escalation. The reviewer checks isolated worktree diffs and tests.
+- **Wave 5** adds persistent schedules and notification delivery. Approval state and job identity remain durable across restarts.
+- **Wave 6** adds the desktop command center, event stream, Kanban, DAG, preview, usage gauges, approvals, and panic control.
+- **Wave 7** adds a private Azure VM deployment and a Container Apps alternative. The Windows worker remains responsible for local builds and previews.
+
+See [SECURITY.md](docs/SECURITY.md) for local development and integration boundaries.
