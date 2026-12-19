@@ -1,0 +1,27 @@
+services:
+  sandbox:
+    image: agent-harness-sandbox:local
+    build: .
+    user: "10001:10001"
+    network_mode: none
+    read_only: true
+    tmpfs: ["/tmp:size=128m"]
+    cpus: 1
+    mem_limit: 512m
+    pids_limit: 128
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  playwright:
+    profiles: ["playwright"]
+    image: mcr.microsoft.com/playwright/python:v1.52.0-noble
+    user: pwuser
+    init: true
+    cpus: 1
+    mem_limit: 1g
+    pids_limit: 256
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    working_dir: /work
+    volumes:
+      - ${HARNESS_UI_PROJECT:-.}:/work:ro
+    command: ["sh", "-ec", "pip install --user playwright==1.52.0 && python -m unittest discover"]

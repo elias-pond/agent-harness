@@ -10,7 +10,9 @@ Review the staged file list and staged diff before every commit. If a credential
 
 Run the single-user API on `127.0.0.1` under your Windows account. Treat local runtime state and any backups as private. Keep provider credentials out of tool arguments, model prompts, handoffs, and logs. Filter workspace paths on the host and require explicit authorization for shell execution. Treat repo text, tool output, and generated code as untrusted input.
 
-The current `bash` tool runs host-approved arguments under your Windows account. Its working directory and filtered environment provide execution defaults. Use Docker isolation for generated commands once the sandbox executor is available.
+The Python `bash` tool runs host-approved arguments under your Windows account. Swarms accept file proposals only. The host owns Git operations and executes the operator's test arguments inside a project container with networking disabled. The project worktrees are mounted read-only and share a container and scratch space. Use one trusted project per run and keep sensitive data out of tracked files. The separate Playwright Compose profile has network access for package installation.
+
+Approval covers the whole submitted run, including its model destinations and retry attempts. Full Autonomy bypasses that prompt for one run and requires both `full_autonomy` and `warning_acknowledged` to be true. Clients must display the risk warning before requesting this mode. Worker models can replace approved file contents. Review local branches before integrating into your working branch. Swarms have no push, deployment or file-deletion operations.
 
 ## Integration requirements
 

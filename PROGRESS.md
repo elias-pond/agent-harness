@@ -5,7 +5,7 @@
 | 1 | Repo foundation and security docs | Complete |
 | 2 | Local orchestrator, sessions, memory, and tools | Complete |
 | 3 | Providers, auth, usage limits, and caps | Complete |
-| 4 | LangGraph swarm engine and Docker sandboxes | Pending |
+| 4 | LangGraph swarm engine and Docker sandboxes | Complete |
 | 5 | Persistent scheduler, notifications, and MCP | Pending |
 | 6 | Windows desktop command center | Pending |
 | 7 | Azure, Tailscale, and end-to-end verification | Pending |
@@ -44,6 +44,26 @@ $testTemp = ".agent-harness\pytest-$([guid]::NewGuid().ToString('N'))"
 - The locked environment check passed. The real loopback CLI returned `{"status":"ok"}` and created an inference agent and task over HTTP.
 - Provider contracts use offline HTTP fixtures. Live model calls, real ChatGPT account consent, and a running Ollama instance still need credentials or local model setup. See [provider setup](docs/PROVIDERS_AND_OAUTH.md) for configuration and the ChatGPT preview limitation on hard output caps.
 
+## Wave 4 verification
+
+Executed from the repository root on Windows with Python 3.12.16 and Docker Engine in WSL Ubuntu.
+
+```powershell
+wsl.exe -d Ubuntu -- docker build -t agent-harness-sandbox:local infra/docker
+wsl.exe -d Ubuntu -- docker compose -f infra/docker/docker-compose.yml --profile playwright config --quiet
+$env:TIKTOKEN_CACHE_DIR = "$PWD\.agent-harness\devtools\tiktoken"
+$env:HARNESS_DOCKER_WSL = "Ubuntu"
+$env:HARNESS_TEST_DOCKER = "1"
+$testTemp = ".agent-harness\pytest-$([guid]::NewGuid().ToString('N'))"
+.\.venv\Scripts\python.exe -m pytest services/orchestrator/tests -q --tb=short -p no:cacheprovider --basetemp $testTemp
+.\.venv\Scripts\python.exe -m compileall -q services/orchestrator/src services/orchestrator/tests
+wsl.exe -d Ubuntu -- docker ps -a --filter name=harness- --format '{{.Names}}'
+```
+
+- All 35 tests passed, including real concurrent Git worktrees, a non-root read-only Docker run, two failed tests followed by escalation, and a reviewed local integration branch. Compilation and Compose validation passed. No project containers remained.
+- Offline provider fixtures exercised the API. Browser tests and live provider calls were outside this verification. Without `HARNESS_TEST_DOCKER`, pytest skips the Docker integration case.
+- The run API is synchronous. Paused jobs resume through saved inference steps, with tests rerun in fresh worktrees. A process killed mid-run can leave a running row, temporary Git metadata or a container requiring reconciliation. The test image contains Python and its standard library. Use a project-specific image build for extra test dependencies.
+
 ## Next handoff
 
-**Wave 4** builds the LangGraph Headmaster and worker lifecycle. Use `Inference.create_job()` and `Inference.run()` for bounded generation, and use `SessionStore` to resume branch context. Treat paused and uncertain jobs as durable transitions. Keep provider retry attempts separate from the two worker test failures that trigger escalation for one subtask. Next implement scoped worktree task packets, structured handoffs, review and merge, Docker and the Playwright profile, and durable approvals before execution. Test the sandbox with local, credential-free commands.
+**Wave 5** adds persistent scheduling, cron, heartbeat and webhook triggers, notification delivery, deferred MCP tool discovery and sample skills. Reuse `Swarms` in `swarm_api.py` and the existing inference retry poll. Preserve the approval boundary when dispatching scheduled work. Reconcile interrupted runs before retrying to avoid duplicate spend or branch creation.

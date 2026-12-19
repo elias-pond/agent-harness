@@ -154,6 +154,30 @@ CREATE TABLE IF NOT EXISTS approvals (
     FOREIGN KEY (user_id, workspace_id, task_id) REFERENCES tasks(user_id, workspace_id, id)
 );
 
+CREATE TABLE IF NOT EXISTS swarm_runs (
+    user_id TEXT NOT NULL,
+    workspace_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    state TEXT NOT NULL,
+    base TEXT,
+    result TEXT,
+    PRIMARY KEY (user_id, workspace_id, id),
+    FOREIGN KEY (user_id, workspace_id, id) REFERENCES approvals(user_id, workspace_id, id),
+    FOREIGN KEY (user_id, workspace_id, session_id) REFERENCES sessions(user_id, workspace_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS swarm_steps (
+    user_id TEXT NOT NULL,
+    workspace_id TEXT NOT NULL,
+    run_id TEXT NOT NULL,
+    step TEXT NOT NULL,
+    job_id TEXT NOT NULL,
+    PRIMARY KEY (user_id, workspace_id, run_id, step),
+    FOREIGN KEY (user_id, workspace_id, run_id) REFERENCES swarm_runs(user_id, workspace_id, id),
+    FOREIGN KEY (user_id, workspace_id, job_id) REFERENCES inference_jobs(user_id, workspace_id, id)
+);
+
 CREATE TABLE IF NOT EXISTS schedules (
     user_id TEXT NOT NULL,
     workspace_id TEXT NOT NULL,

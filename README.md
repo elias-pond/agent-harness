@@ -27,6 +27,36 @@ $env:TIKTOKEN_CACHE_DIR = "$PWD\.agent-harness\devtools\tiktoken"
 
 [PROGRESS.md](PROGRESS.md) tracks runnable features, verified commands, and the next wave.
 
+## Run a swarm
+
+Choose an existing Git repository with an initial commit and a configured Git identity. Set `HARNESS_WORKSPACE_ROOT` to its root and configure the model connections in [provider setup](docs/PROVIDERS_AND_OAUTH.md). Build the sandbox once from the Agent Harness root. For native Docker use `docker build -t agent-harness-sandbox:local infra/docker`. For Docker inside Ubuntu, set `HARNESS_DOCKER_WSL=Ubuntu` in `.env` and run the following command.
+
+```powershell
+wsl.exe -d Ubuntu -- docker build -t agent-harness-sandbox:local infra/docker
+```
+
+Start the API. In the [interactive docs](http://127.0.0.1:8765/docs), submit this example to `POST /swarms` after adapting its paths and model aliases. The example uses one local model at every tier. Select distinct connections for cost-based escalation.
+
+```json
+{
+  "goal": "Implement and test addition",
+  "packets": [{
+    "goal": "Add a two-argument add function and unittest coverage",
+    "paths": ["addition.py", "test_addition.py"],
+    "criteria": ["Handle negative integers", "Cover zero and positive integers"]
+  }],
+  "headmaster": {"connection": "local", "thinking": "high"},
+  "worker": {"connection": "local", "thinking": "low"},
+  "mid": {"connection": "local", "thinking": "medium"},
+  "dynamic": false,
+  "test": ["python", "-m", "unittest", "test_addition"]
+}
+```
+
+Review the returned action, including files, model destinations, budget and command. Use `POST /swarms/{id}/decision` with `{"approve":true}` or `{"approve":false}`. Start approved work with `POST /swarms/{id}/run` and inspect it through `GET /swarms/{id}`. If paused, resolve the listed inference jobs and call the run endpoint again. Review the resulting local branch with `git diff HEAD...harness/<id>`.
+
+Omit the test command for a Git-only run. Successful workers leave review branches under `harness/<id>/worker-*` and integration stays blocked. For optional browser tests, set `HARNESS_UI_PROJECT` to the absolute path of a trusted UI test directory and run `docker compose -f infra/docker/docker-compose.yml --profile playwright run --rm playwright`. This standalone profile downloads the matching Python package and runs unittest discovery with browser binaries available.
+
 ## Project notes
 
 - [Architecture](ARCHITECTURE.md) describes the local runtime and optional Azure control plane.

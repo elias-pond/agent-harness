@@ -23,6 +23,7 @@ from .models import load_models
 from .oauth import CALLBACK, ChatGPTLogin, CredentialVault
 from .providers import ProviderClient, ProviderFailure
 from .sessions import BranchExists, InvalidRewind, RecordMissing, SessionStore
+from .swarm_api import Swarms, router as swarm_router
 
 Branch = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9_-]{1,48}$")]
 EventId = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")]
@@ -75,6 +76,8 @@ def create_app(settings: Settings | None = None, *, transport: httpx.BaseTranspo
             providers = ProviderClient(http, config.options, stored_key=lambda provider: vault.api_key(db, provider))
             login = ChatGPTLogin(db, vault, http, config.options)
             app.state.inference = Inference(db, scope, models, providers, login)
+            app.state.swarms = Swarms(config.workspace_root, app.state.inference, sessions,
+                                       config.options.get("HARNESS_DOCKER_WSL"))
             stop = asyncio.Event()
             retry_task = asyncio.create_task(retry_paused_jobs(app.state.inference, stop))
             try:
@@ -86,6 +89,7 @@ def create_app(settings: Settings | None = None, *, transport: httpx.BaseTranspo
     app = FastAPI(title="Agent Harness", version="0.1.0", lifespan=lifespan)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
     app.include_router(inference_router)
+    app.include_router(swarm_router)
 
     @app.middleware("http")
     async def same_origin(request: Request, call_next):
